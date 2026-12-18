@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live-Control — Linux Build &amp; Deployment Guide</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="layout">
+
+  <!-- ══════════════════════════════ SIDEBAR ══════════════════════════════ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">LC</div>
+      <div class="brand-text">
+        <h1>Live-Control</h1>
+        <span>Linux Build &amp; Deployment Guide</span>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav">
+      <a href="#overview"   data-section="overview">  <span class="nav-num">00</span> Overview</a>
+      <a href="#flow"       data-section="flow">      <span class="nav-num">A</span> Build Flow</a>
+      <a href="#commands"   data-section="commands">  <span class="nav-num">B</span> Command Walkthrough</a>
+      <a href="#arch"       data-section="arch">      <span class="nav-num">C</span> Native Dependency Architecture</a>
+      <a href="#machines"   data-section="machines">  <span class="nav-num">D</span> Build vs Deployment Machine</a>
+      <a href="#elf"        data-section="elf">       <span class="nav-num">E</span> Executable Internals</a>
+      <a href="#packaging"  data-section="packaging"> <span class="nav-num">F</span> Distribution &amp; .deb</a>
+      <a href="#glossary"   data-section="glossary">  <span class="nav-num">G</span> Glossary</a>
+    </nav>
+
+    <div class="sidebar-progress">
+      <div class="sidebar-progress-label">
+        <span>Exploration progress</span>
+        <span id="progress-pct">0%</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+      <div class="progress-hint" id="progress-hint">Visit sections, click flow nodes, try quizzes</div>
+    </div>
+
+    <div class="sidebar-footer">
+      Generated from the actual <code>live-control</code> repository · Dec 2026
+    </div>
+  </aside>
+
+  <!-- ══════════════════════════════ MAIN ══════════════════════════════ -->
+  <main class="main">
+
+    <header class="topbar">
+      <span class="crumb" id="crumb">Overview</span>
+      <div class="topbar-progress"><div id="topbar-progress-fill"></div></div>
+    </header>
+
+    <!-- ─────────────────────── 00 · OVERVIEW ─────────────────────── -->
+    <section class="section" id="overview" data-title="Overview">
+      <div class="hero">
+        <div class="hero-kicker">Interactive course · built from your real repository</div>
+        <h2>How Live-Control becomes a Linux executable<br>and a self-contained <code>.deb</code></h2>
+        <p class="hero-lede">
+          This guide explains the complete pipeline of <em>your</em> Go microscope application — from
+          <code>cmd/main.go</code> to a 125&nbsp;MB Debian package that installs on a clean Ubuntu machine
+          with <strong>zero dependencies</strong>. Every path, command, library name and byte size on these
+          pages was inspected from your actual project, not invented.
+        </p>
+      </div>
+
+      <div class="callout callout-info">
+        <strong>How this guide was built.</strong> Before writing a single line, the following was verified
+        on your machine: <code>go.mod</code> and every direct dependency, the three CGO packages
+        (<code>internal/camera/basler</code>, <code>internal/streaming/h264encoder.go</code>, gocv), the
+        <code>#cgo</code> directives inside them, a fresh <code>go build</code> of the project
+        (35,730,888 bytes), <code>ldd</code> (274-library closure), <code>readelf</code> (22
+        <span class="term" data-t="dt-needed">DT_NEEDED</span> entries, <span class="term" data-t="runpath">RUNPATH</span>),
+        and a line-by-line read of <code>packaging/build-deb.sh</code>, <code>collect-libs.sh</code> and
+        <code>verify-bundle.sh</code>.
+      </div>
+
+      <h3>Your project at a glance <span class="h-sub">(all values verified)</span></h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>What</th><th>Value</th></tr>
+          <tr><td>Purpose</td><td>Microscope live view &amp; control — Basler camera feed, X/Y/Z stage over serial, autofocus, whole-slide capture, WebRTC stream to a doctor's browser on <code>:8080</code></td></tr>
+          <tr><td>Entry point</td><td><code>cmd/main.go</code> → <code>internal/app.Run()</code></td></tr>
+          <tr><td>Language &amp; toolchain</td><td>Go — <code>go.mod</code> declares <code>go 1.26.4</code>; this machine runs <code>go1.27.3</code> at <code>/usr/local/go</code></td></tr>
+          <tr><td>Build OS</td><td>Ubuntu 24.04.2 LTS · GCC 13.3.0 · <code>CGO_ENABLED=1</code></td></tr>
+          <tr><td>GUI</td><td>Fyne v2.8.2 — OpenGL/GLFW windowing (needs X11/GL)</td></tr>
+          <tr><td>Pure-Go dependencies</td><td><code>pion/webrtc/v4</code> v4.2.27 · <code>gorilla/websocket</code> v1.5.3 · <code>go.bug.st/serial</code> v1.8.0 · <code>modernc.org/sqlite</code> v1.64.0 (pure-Go on purpose — no CGO)</td></tr>
+          <tr><td>Native (CGO) dependencies</td><td><strong>Basler Pylon SDK</strong> at <code>/opt/pylon</code> · <strong>FFmpeg 6.1.1</strong> (<code>libavcodec</code>/<code>libswscale</code>/<code>libavutil</code> + x264) · <strong>OpenCV 4.6.0</strong> via <code>gocv v0.31.0</code></td></tr>
+          <tr><td>Executable</td><td><code>dist/live-control.bin</code> — 35,730,888 bytes, ELF64 x86-64, dynamically linked, stripped</td></tr>
+          <tr><td>Runtime closure</td><td>274 shared libraries resolved by <code>ldd</code> — 366 bundled into the .deb by <code>packaging/collect-libs.sh</code></td></tr>
+          <tr><td>Final package</td><td><code>dist/live-control_1.0.0-1_amd64.deb</code> ≈ 125 MB — <code>Depends:</code> is empty</td></tr>
+          <tr><td>Existing pipeline</td><td><code>packaging/build-deb.sh</code> — one command, four stages (build → collect → assemble → pack)</td></tr>
+        </table>
+      </div>
+
+      <h3>Pure Go vs native — the split that drives everything</h3>
+      <p>
+        Your six direct Go dependencies split into two very different kinds, and this split is the reason
+        the whole bundling pipeline exists:
+      </p>
+      <div class="grid grid-2">
+        <div class="card card-good">
+          <h4>✓ Pure Go — compiles anywhere</h4>
+          <ul class="tight">
+            <li><code>pion/webrtc</code> — the entire WebRTC stack is Go source</li>
+            <li><code>gorilla/websocket</code></li>
+            <li><code>go.bug.st/serial</code> — talks to <code>/dev/ttyACM0</code> via syscalls</li>
+            <li><code>modernc.org/sqlite</code> — SQLite re-implemented in Go (chosen <em>instead of</em> the CGO driver, one less native dep)</li>
+          </ul>
+          <p class="muted">These need <strong>nothing</strong> installed on the machine. <code>import</code> → compiled → done.</p>
+        </div>
+        <div class="card card-warn">
+          <h4>⚠ Native — needs compilers, headers &amp; .so files</h4>
+          <ul class="tight">
+            <li><strong>Basler Pylon</strong> — your own cgo code: <code>internal/camera/basler/*.go</code></li>
+            <li><strong>FFmpeg</strong> — your own cgo code: <code>internal/streaming/h264encoder.go</code></li>
+            <li><strong>OpenCV</strong> — gocv is a cgo wrapper over C++</li>
+            <li><strong>Fyne/GLFW</strong> — its Linux backend is cgo over X11/GL</li>
+          </ul>
+          <p class="muted">These are why you need GCC, <code>-dev</code> packages, the Pylon SDK — and why the target machine needs bundled <code>.so</code> files.</p>
+        </div>
+      </div>
+
+      <div class="callout callout-key">
+        <strong>The one-line summary of this guide:</strong> Go compiles your code; GCC compiles the C/C++
+        parts (cgo); the linker records which shared libraries are needed (<span class="term" data-t="dt-needed">DT_NEEDED</span>);
+        <code>collect-libs.sh</code> copies all of them next to the app; a launcher points the loader at them
+        (<span class="term" data-t="ld-library-path">LD_LIBRARY_PATH</span>); <code>dpkg-deb</code> wraps it
+        all into a <code>.deb</code> that installs with zero dependencies.
+      </div>
+
+      <h3>How to use this guide</h3>
+      <ul class="tight">
+        <li><strong>Navigate</strong> with the sidebar. Your progress is remembered locally (bottom left).</li>
+        <li><strong>Click everything</strong> — flow nodes, command chips, machine components, glossary terms with dotted underlines (hover for a tooltip).</li>
+        <li>Section <strong>B</strong> contains the <em>“What happens when I run this command?”</em> explorer — step through the internals of <code>go build</code> and five other commands.</li>
+        <li>Each major section ends with a <strong>knowledge check</strong>. Answer all three to mark the section complete.</li>
+      </ul>
+    </section>
+
+    <!-- ─────────────────────── A · BUILD FLOW ─────────────────────── -->
+    <section class="section" id="flow" data-title="A · Build Flow">
+      <h2>A · The Complete Build Flow</h2>
+      <p>
+        Twelve stages take your source tree to an installed application on another Ubuntu machine.
+        <strong>Click any node</strong> to see what happens, why it exists, which tools are involved, and
+        what goes in and comes out. Nodes you've opened turn green — the progress bar tracks them.
+      </p>
+      <p class="muted">
+        Stages <strong>1–6</strong> run on the build machine's toolchain (compiler work).
+        Stages <strong>7–11</strong> are packaging (your existing <code>packaging/</code> scripts automate them).
+        Stage <strong>12</strong> is the deployment machine.
+      </p>
+
+      <div class="flow-layout">
+        <div class="flowchart" id="flowchart"><!-- nodes rendered by script.js --></div>
+        <aside class="flow-detail" id="flow-detail">
+          <div class="flow-detail-empty">Select a stage above ↑</div>
+        </aside>
+      </div>
+
+      <div class="quiz" data-quiz="flow"></div>
+    </section>
+
+    <!-- ─────────────────────── B · COMMANDS ─────────────────────── -->
+    <section class="section" id="commands" data-title="B · Command Walkthrough">
+      <h2>B · Command Walkthrough</h2>
+      <p>
+        Every command you need, in pipeline order — each with a copy button, argument-by-argument
+        explanation, the <em>real</em> output it produces on this machine, and the errors you're most likely
+        to hit. Commands that your existing scripts already run are marked <span class="badge badge-existing">existing script</span>.
+      </p>
+
+      <!-- ⭐ The star feature -->
+      <div class="explorer" id="explorer">
+        <h3><span class="star">★</span> What happens when I run this command?</h3>
+        <p class="muted">Pick a command, then step through what happens inside it — stage by stage.</p>
+        <div class="explorer-tabs" id="explorer-tabs"><!-- chips --></div>
+        <div class="explorer-body">
+          <div class="explorer-cmd">
+            <code id="explorer-cmd-text"></code>
+            <button class="btn btn-copy" data-copy-id="explorer-cmd-text">Copy</button>
+          </div>
+          <div class="explorer-steps" id="explorer-steps"><!-- stepper --></div>
+          <div class="explorer-controls">
+            <button class="btn" id="explorer-prev">← Previous step</button>
+            <span class="explorer-step-count" id="explorer-step-count"></span>
+            <button class="btn btn-primary" id="explorer-next">Next step →</button>
+          </div>
+          <div class="explorer-output" id="explorer-output"></div>
+        </div>
+      </div>
+
+      <div id="commands-list"><!-- command cards rendered by script.js --></div>
+
+      <div class="quiz" data-quiz="commands"></div>
+    </section>
+
+    <!-- ─────────────────────── C · ARCHITECTURE ─────────────────────── -->
+    <section class="section" id="arch" data-title="C · Native Architecture">
+      <h2>C · Native Dependency Architecture</h2>
+      <p>
+        Two different worlds interact here: the <strong>Go world</strong> (compiler, modules, garbage
+        collector) and the <strong>C/C++ world</strong> (gcc, headers, shared libraries, the dynamic loader).
+        <span class="term" data-t="cgo">cgo</span> is the bridge. The diagrams below show both the
+        <em>compile-time</em> and <em>runtime</em> view — scroll further for clickable explanations of every
+        component.
+      </p>
+
+      <h3>Compile time — how source + SDKs become one executable</h3>
+      <div class="diagram">
+        <div class="d-row">
+          <div class="d-box d-source" onclick="document.getElementById('comp-pylon-h').scrollIntoView({behavior:'smooth',block:'center'})">
+            <div class="d-box-title">Your Go sources</div>
+            <div class="d-box-sub">cmd/main.go · internal/app · gui · microscope · server · streaming · web/ (go:embed)</div>
+          </div>
+          <div class="d-arrow">│</div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-tool">
+            <div class="d-box-title">go build ./cmd</div>
+            <div class="d-box-sub">resolves the import graph from go.mod, compiles every package</div>
+          </div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-cgo">
+            <div class="d-box-title">cgo — for the 3 native packages</div>
+            <div class="d-box-sub">
+              internal/camera/basler (Pylon) · internal/streaming/h264encoder (FFmpeg) · gocv (OpenCV)<br>
+              each file is split into a Go half (<code>.cgo1.go</code>) and a C half (<code>.cgo2.c</code>)
+            </div>
+          </div>
+        </div>
+        <div class="d-row d-split">
+          <div class="d-col">
+            <div class="d-arrow">▼ Go half</div>
+            <div class="d-box d-tool">
+              <div class="d-box-title">Go compiler</div>
+              <div class="d-box-sub">compiles .cgo1.go + all pure-Go packages</div>
+            </div>
+          </div>
+          <div class="d-col">
+            <div class="d-arrow">▼ C half</div>
+            <div class="d-box d-tool">
+              <div class="d-box-title">gcc + preprocessor</div>
+              <div class="d-box-sub">
+                reads <code>#cgo</code> flags →<br>
+                <span id="comp-pylon-h">−I/opt/pylon/include · −lavcodec · −lopencv_core …</span>
+              </div>
+            </div>
+            <div class="d-box d-header">
+              <div class="d-box-title">Headers (.h) — compile time only</div>
+              <div class="d-box-sub">pylonc/PylonC.h · libavcodec/avcodec.h · /usr/include/opencv4/…</div>
+            </div>
+          </div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-link">
+            <div class="d-box-title">Linker — Go objects + gcc .o files + −l flags</div>
+            <div class="d-box-sub">
+              writes <strong>22 DT_NEEDED</strong> entries (one per linked shared library) and
+              <strong>RUNPATH /opt/pylon/lib</strong> (from <code>-Wl,-rpath</code> in cgo_linux.go)
+            </div>
+          </div>
+        </div>
+        <div class="d-row">
+          <div class="d-arrow">▼</div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-bin">
+            <div class="d-box-title">dist/live-control.bin</div>
+            <div class="d-box-sub">ELF64 executable · 35,730,888 bytes · web UI embedded · stripped (-s -w)</div>
+          </div>
+        </div>
+      </div>
+
+      <h3>Runtime — what happens when it executes</h3>
+      <div class="diagram">
+        <div class="d-row">
+          <div class="d-box d-source">
+            <div class="d-box-title">User launches “Live Control”</div>
+            <div class="d-box-sub">application menu → Exec=/usr/bin/live-control</div>
+          </div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-launcher">
+            <div class="d-box-title">/usr/bin/live-control — launcher script (shell)</div>
+            <div class="d-box-sub">
+              <code>export LD_LIBRARY_PATH=/opt/live-control/lib:/opt/pylon/lib</code><br>
+              <code>export INPUT_FOLDER=/opt/live-control/INPUT</code> · <code>exec …/live-control.bin</code>
+            </div>
+          </div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-tool">
+            <div class="d-box-title">Kernel reads the ELF header</div>
+            <div class="d-box-sub">finds PT_INTERP → starts the dynamic loader</div>
+          </div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-loader">
+            <div class="d-box-title">/lib64/ld-linux-x86-64.so.2 — the dynamic loader</div>
+            <div class="d-box-sub">reads the 22 DT_NEEDED names, then searches: LD_LIBRARY_PATH → RUNPATH → cache → defaults</div>
+          </div>
+        </div>
+        <div class="d-row d-split">
+          <div class="d-col">
+            <div class="d-box d-lib">
+              <div class="d-box-title">/opt/live-control/lib</div>
+              <div class="d-box-sub">259 bundled .so — OpenCV, FFmpeg, X11/GL, x264 … (307 MB)</div>
+            </div>
+          </div>
+          <div class="d-col">
+            <div class="d-box d-lib">
+              <div class="d-box-title">/opt/pylon/lib</div>
+              <div class="d-box-sub">Pylon runtime subset (107 MB) — also on the loader's path</div>
+            </div>
+          </div>
+          <div class="d-col">
+            <div class="d-box d-lib d-sys">
+              <div class="d-box-title">/lib/x86_64-linux-gnu</div>
+              <div class="d-box-sub">glibc only — <strong>never bundled</strong>, always from the target OS</div>
+            </div>
+          </div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-link">
+            <div class="d-box-title">Relocations</div>
+            <div class="d-box-sub">every <code>C.PylonInitialize()</code> call gets wired to the real address inside libpylonc.so.10</div>
+          </div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-bin">
+            <div class="d-box-title">Go runtime boots → app.Run()</div>
+            <div class="d-box-sub">Fyne window (X11) · Pylon camera · serial /dev/ttyACM0 · HTTP+WebRTC on :8080</div>
+          </div>
+        </div>
+        <div class="d-row">
+          <div class="d-box d-cgo">
+            <div class="d-box-title">…later, while running</div>
+            <div class="d-box-sub">Pylon <code>dlopen()</code>s transport layers (libpylon_TL_*.so) — found via <span class="term" data-t="origin">$ORIGIN</span> inside /opt/pylon/lib, invisible to ldd</div>
+          </div>
+        </div>
+      </div>
+
+      <h3>Every component, one by one <span class="h-sub">(click to expand)</span></h3>
+      <div class="components" id="components"><!-- rendered by script.js --></div>
+
+      <div class="quiz" data-quiz="arch"></div>
+    </section>
+
+    <!-- ─────────────────────── D · MACHINES ─────────────────────── -->
+    <section class="section" id="machines" data-title="D · Build vs Deployment">
+      <h2>D · Build Machine vs Deployment Machine</h2>
+      <p>
+        The single most important idea in Linux deployment: <strong>the machine that builds the app and the
+        machine that runs it need completely different things.</strong> Compilers and headers are build-time
+        tools; the executable plus a fixed set of <code>.so</code> files are runtime artifacts.
+        <strong>Click any component</strong> to see which side needs it, and what happens when it's missing.
+      </p>
+
+      <div class="machines">
+        <div class="machine machine-build">
+          <h3>🔨 Build machine <span>your Ubuntu 24.04 dev PC</span></h3>
+          <div class="chips" id="chips-build"></div>
+        </div>
+        <div class="machine machine-deploy">
+          <h3>🏥 Deployment machine <span>the instrument PC</span></h3>
+          <div class="chips" id="chips-deploy"></div>
+        </div>
+      </div>
+
+      <div class="machine-detail" id="machine-detail">
+        <div class="machine-detail-empty">Click a component above to compare its role on both machines.</div>
+      </div>
+
+      <div class="callout callout-key">
+        <strong>The punchline:</strong> the deployment machine needs <em>no Go, no GCC, no Pylon SDK, no
+        −dev packages, no internet, no apt</em>. It only needs the one <code>.deb</code> file, a desktop
+        Ubuntu (glibc ≥ 2.38 — any 24.04 has 2.39), a display, and <code>dialout</code> membership for the
+        serial port.
+      </div>
+
+      <div class="callout callout-warn">
+        <strong>Compatibility rule discovered by your own audit.</strong>
+        <code>collect-libs.sh</code> enforces that no bundled library requires glibc symbols newer than the
+        build machine's 2.39. Measured on the current binary: the highest required symbol is
+        <code>GLIBC_2.38</code>. That means the target must run Ubuntu 23.10+ (glibc 2.38+) —
+        <strong>Ubuntu 22.04 (glibc 2.35) would be too old</strong> for this build, and your script would
+        rightly refuse to ship it. (Your test VM's 2.41 passes.)
+      </div>
+
+      <div class="quiz" data-quiz="machines"></div>
+    </section>
+
+    <!-- ─────────────────────── E · ELF INTERNALS ─────────────────────── -->
+    <section class="section" id="elf" data-title="E · Executable Internals">
+      <h2>E · Inside the Linux Executable</h2>
+      <p>
+        <code>dist/live-control.bin</code> is an <span class="term" data-t="elf">ELF</span> file — the
+        standard executable container on Linux. Understanding its structure explains everything about how
+        libraries are found at runtime. All output below is real, captured from your binary.
+      </p>
+
+      <h3>1 · The file header — the OS reads this first</h3>
+      <div class="terminal">
+        <div class="terminal-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="terminal-title">file dist/live-control.bin</span></div>
+        <pre>dist/live-control.bin: ELF 64-bit LSB executable, x86-64, version 1 (SYSV),
+dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2,
+BuildID[sha1]=6bb7c4b605f996d7c9f89a2cf2aa9d817a145410,
+for GNU/Linux 3.2.0, <b>stripped</b></pre>
+      </div>
+      <ul class="tight">
+        <li><strong>ELF 64-bit LSB, x86-64</strong> — 64-bit little-endian, AMD64 machine code. This is why the .deb is <code>Architecture: amd64</code>.</li>
+        <li><strong>dynamically linked</strong> — it needs shared libraries at runtime (vs. “statically linked”, where everything is baked in).</li>
+        <li><strong>interpreter /lib64/ld-linux-x86-64.so.2</strong> — not a Python-style interpreter: it is <em>the dynamic loader</em>, the first code that runs.</li>
+        <li><strong>stripped</strong> — debug symbols removed by <code>-ldflags "-s -w"</code>: ~34% smaller, no debug info for gdb (fine for release).</li>
+      </ul>
+
+      <div class="terminal">
+        <div class="terminal-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="terminal-title">readelf -h dist/live-control.bin</span></div>
+        <pre>ELF Header:
+  Magic:   7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00   <b>← \x7f “ELF” + class/endianness</b>
+  Class:                             ELF64
+  Data:                              2's complement, little endian
+  Type:                              EXEC (Executable file)      <b>← has a fixed load address (no PIE)</b>
+  Machine:                           Advanced Micro Devices X86-64
+  Entry point address:               0x410ea0                     <b>← first instruction after the loader finishes</b>
+  Start of program headers:          64 (bytes into file)
+  Number of program headers:         14                           <b>← the loader's “map this into memory” list</b>
+  Size of section headers:           64
+  Number of section headers:         40</pre>
+      </div>
+      <p>
+        The magic bytes <code>7f 45 4c 46</code> are literally <code>\x7f</code> + <code>ELF</code> in ASCII —
+        the first four bytes of every Linux program. Two header tables follow: <strong>program headers</strong>
+        (segments — used by the kernel/loader to map the file into memory) and <strong>section headers</strong>
+        (used by linkers and tools like <code>readelf</code>). One program header matters most here:
+        <code>PT_INTERP</code>, which names the dynamic loader.
+      </p>
+
+      <h3>2 · DT_NEEDED — the executable's library shopping list</h3>
+      <p>
+        Inside the <code>.dynamic</code> section, the linker wrote one <span class="term" data-t="dt-needed">DT_NEEDED</span>
+        entry per shared library that was linked. When the binary starts, the loader must find
+        <em>every one of them</em> or the process never runs. Your binary has <strong>22</strong>:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <tr><th>Library (SONAME)</th><th>Comes from</th><th>Why it's linked</th></tr>
+          <tr><td><code>libpylonc.so.10</code></td><td>/opt/pylon/lib</td><td rowspan="2">your cgo directives in <code>internal/camera/basler/cgo_linux.go</code>: <code>-lpylonc -lpylonbase</code></td></tr>
+          <tr><td><code>libpylonbase.so.12</code></td><td>/opt/pylon/lib</td></tr>
+          <tr><td><code>libavcodec.so.60</code><br><code>libswscale.so.7</code><br><code>libavutil.so.58</code></td><td>/lib/x86_64-linux-gnu (Ubuntu 24.04)</td><td>your cgo directives in <code>h264encoder.go</code>: <code>-lavcodec -lswscale -lavutil</code></td></tr>
+          <tr><td><code>libopencv_core.so.406</code> + 10 more <code>libopencv_*.so.406</code></td><td>/lib/x86_64-linux-gnu</td><td>gocv's cgo flags (via <code>pkg-config opencv4</code>): imgproc, imgcodecs, videoio, highgui, calib3d, features2d, dnn, objdetect, photo, video — autofocus &amp; overview capture</td></tr>
+          <tr><td><code>libwayland-client.so.0</code><br><code>libGL.so.1</code></td><td>/lib/x86_64-linux-gnu</td><td>Fyne/GLFW windowing — OpenGL rendering + Wayland client</td></tr>
+          <tr><td><code>libm.so.6</code> · <code>libstdc++.so.6</code> · <code>libgcc_s.so.1</code> · <code>libc.so.6</code></td><td>/lib/x86_64-linux-gnu</td><td>C/C++ runtime — gcc adds these automatically (OpenCV is C++)</td></tr>
+        </table>
+      </div>
+      <div class="terminal">
+        <div class="terminal-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="terminal-title">readelf -d dist/live-control.bin | grep -E 'NEEDED|RUNPATH'</span></div>
+        <pre>  (NEEDED)  Shared library: [libpylonc.so.10]
+  (NEEDED)  Shared library: [libpylonbase.so.12]
+  (NEEDED)  Shared library: [libavcodec.so.60]
+  (NEEDED)  Shared library: [libswscale.so.7]
+  (NEEDED)  Shared library: [libavutil.so.58]
+  (NEEDED)  Shared library: [libwayland-client.so.0]
+  (NEEDED)  Shared library: [libopencv_highgui.so.406]
+  … (11 more libopencv_*.so.406)
+  (NEEDED)  Shared library: [libGL.so.1]
+  (NEEDED)  Shared library: [libm.so.6]
+  (NEEDED)  Shared library: [libstdc++.so.6]
+  (NEEDED)  Shared library: [libgcc_s.so.1]
+  (NEEDED)  Shared library: [libc.so.6]
+  (RUNPATH) Library runpath: [<b>/opt/pylon/lib</b>]</pre>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h4>But those are only the <em>direct</em> 22…</h4>
+          <p>
+            Each of those libraries has <em>its own</em> DT_NEEDED list, and so on recursively.
+            <code>ldd</code> walks that whole tree: for your binary it resolves <strong>274 libraries</strong>.
+            Example: <code>libpylonc.so.10</code> itself needs <code>libpylonbase.so.12</code>,
+            <code>libGenApi…</code>, <code>libGCBase…</code>, <code>libstdc++.so.6</code>, <code>libc.so.6</code>…
+            That is exactly why <code>collect-libs.sh</code> is a <em>recursive</em> closure walker, not a single copy step.
+          </p>
+        </div>
+        <div class="card">
+          <h4>RUNPATH — one line, baked in at link time</h4>
+          <p>
+            <code>RUNPATH /opt/pylon/lib</code> was written into the binary by the
+            <code>-Wl,-rpath,/opt/pylon/lib</code> flag in <code>cgo_linux.go</code>. It tells the loader:
+            “when resolving <em>my direct</em> DT_NEEDED entries, also look here.”
+            That's how the binary finds Pylon on your dev PC. Note its <strong>limitation</strong>: RUNPATH
+            applies only to the object that carries it — it does <em>not</em> cover libraries loaded later via
+            <code>dlopen</code>, which is one reason the .deb uses a launcher instead.
+          </p>
+        </div>
+      </div>
+
+      <h3>3 · The loader's search order — where a SONAME actually comes from</h3>
+      <p>For <em>each</em> of the 22 DT_NEEDED names, the dynamic loader walks this order and takes the first hit:</p>
+      <div class="search-order" id="search-order">
+        <div class="so-step"><span class="so-num">1</span><div><strong>DT_RPATH</strong> (legacy, only if no RUNPATH) — <em>absent in your binary</em></div></div>
+        <div class="so-step so-hit"><span class="so-num">2</span><div><strong>LD_LIBRARY_PATH</strong> — set by your launcher to <code>/opt/live-control/lib:/opt/pylon/lib</code> ← <em>this is how the .deb resolves everything</em></div></div>
+        <div class="so-step"><span class="so-num">3</span><div><strong>DT_RUNPATH</strong> of the object being loaded — <code>/opt/pylon/lib</code> for the binary's own direct deps</div></div>
+        <div class="so-step"><span class="so-num">4</span><div><strong>/etc/ld.so.cache</strong> — a fast index built by <code>ldconfig</code> from system lib dirs</div></div>
+        <div class="so-step"><span class="so-num">5</span><div><strong>/lib/x86_64-linux-gnu, /usr/lib/…</strong> — final fallbacks (where Ubuntu's glibc lives)</div></div>
+      </div>
+      <p>
+        On your dev machine there is no <code>LD_LIBRARY_PATH</code>, so the binary resolves Pylon via step 3
+        (RUNPATH) and the rest via steps 4–5. On the instrument PC, the launcher injects step 2, so
+        <em>the bundled copies always win</em> over anything the target machine happens to have installed.
+      </p>
+      <div class="grid grid-2">
+        <div class="card">
+          <h4>$ORIGIN — “the directory of this .so”</h4>
+          <p>
+            A RUNPATH may contain the special token <span class="term" data-t="origin">$ORIGIN</span> —
+            expanded to the directory of the file being loaded. Pylon's own libraries use it
+            (<code>$ORIGIN</code>-based runpaths) to find their siblings: that's how
+            <code>libpylon_TL_usb.so</code> finds <code>libgxapi.so</code> next to itself in
+            <code>/opt/pylon/lib</code> — and why <code>collect-libs.sh</code> keeps the whole Pylon subset
+            together in one directory.
+          </p>
+        </div>
+        <div class="card">
+          <h4>SONAME vs file name</h4>
+          <p>
+            The loader searches for the <em>SONAME</em> (<code>libpylonc.so.10</code>), not the real file.
+            On disk these are often symlinks: <code>libpylonc.so.10 → libpylonc.so.10.x.y</code>.
+            <code>collect-libs.sh</code> copies with <code>cp -L</code> — it flattens symlinks and stores the
+            file <em>under the SONAME</em>, so every DT_NEEDED entry resolves inside the bundle with no
+            symlinks needed.
+          </p>
+        </div>
+      </div>
+
+      <h3>4 · When a library is missing — the classic failure</h3>
+      <div class="terminal">
+        <div class="terminal-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="terminal-title">running the raw binary on a clean machine</span></div>
+        <pre>$ /opt/live-control/live-control.bin
+/opt/live-control/live-control.bin: error while loading shared libraries:
+<b>libpylonc.so.10: cannot open shared object file: No such file or directory</b></pre>
+      </div>
+      <ul class="tight">
+        <li>The kernel started the process, the loader walked the search order above, found <em>no</em> file named <code>libpylonc.so.10</code>, and aborted <em>before main() ever ran</em>.</li>
+        <li><strong>Diagnose:</strong> <code>ldd /opt/live-control/live-control.bin | grep "not found"</code> lists every miss. If ldd looks clean but it still crashes, the missing lib is <code>dlopen()</code>ed — use <code>strace -f -e trace=openat ./live-control.bin</code> and look at the last failed <code>openat()</code> before the abort.</li>
+        <li>This exact scenario (a <code>dlopen</code>ed Pylon lib — <code>liblog4cpp</code> — missing from the first bundle) caused a GenApi RuntimeException / SIGABRT crash on the fresh VM. That's why <code>collect-libs.sh</code> now bundles the transport layers and <code>verify-bundle.sh</code> replays the Pylon call sequence against the staging bundle <em>before</em> you ship.</li>
+      </ul>
+
+      <h3>5 · Static vs dynamic — and why CGO_ENABLED=0 is impossible here</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th></th><th>Static linking</th><th>Dynamic linking <span class="badge">← your binary</span></th></tr>
+          <tr><td>How</td><td>library code is <em>copied into</em> the executable at link time</td><td>executable records names (DT_NEEDED); loader finds files at startup</td></tr>
+          <tr><td>Binary size</td><td>huge (every lib baked in)</td><td>34 MB + libraries kept beside it</td></tr>
+          <tr><td>Runtime deps</td><td>none (except glibc quirks)</td><td>all DT_NEEDED + dlopen'd libs must be findable</td></tr>
+          <tr><td>Library updates</td><td>require relink</td><td>swap the .so file</td></tr>
+          <tr><td>Go support</td><td>works for pure Go (<code>CGO_ENABLED=0</code>)</td><td>required once cgo is involved</td></tr>
+        </table>
+      </div>
+      <div class="callout callout-warn">
+        <strong>Do not try <code>CGO_ENABLED=0</code> — verified incompatible.</strong> Three parts of
+        Live-Control cannot exist without cgo: <code>internal/camera/basler</code> (imports
+        <code>"C"</code>, calls Pylon C functions), <code>internal/streaming/h264encoder.go</code> (FFmpeg
+        C API), and gocv (cgo over C++ OpenCV). A cgo-free build would fail to compile — and there is no
+        pure-Go replacement for a camera vendor SDK. (Your one deliberate move in the opposite direction:
+        <code>modernc.org/sqlite</code> keeps SQLite pure Go precisely to avoid a 4th native dependency.)
+      </div>
+
+      <h3>6 · patchelf — and why your project doesn't need it</h3>
+      <p>
+        <code>patchelf</code> is a tool that rewrites ELF metadata after the fact — most often
+        <em>setting RUNPATH</em> on a binary so it finds bundled libraries (<code>patchelf --set-rpath
+        '$ORIGIN/lib' app</code>). It's the standard approach for portable bundles, but your pipeline
+        deliberately avoids it, for reasons documented in <code>build-deb.sh</code>:
+      </p>
+      <ul class="tight">
+        <li>A RUNPATH on the binary only covers its <em>direct</em> DT_NEEDED — <em>not</em> libraries that Pylon <code>dlopen()</code>s later, and not dependencies resolved through other libraries' own runpaths.</li>
+        <li><code>LD_LIBRARY_PATH</code> (set by the launcher) covers <em>every</em> lookup performed by any library in the process, including dlopen ones.</li>
+        <li>It also leaves the ELF untouched — no risk of corrupting the binary.</li>
+      </ul>
+
+      <div class="quiz" data-quiz="elf"></div>
+    </section>
+
+    <!-- ─────────────────────── F · PACKAGING ─────────────────────── -->
+    <section class="section" id="packaging" data-title="F · Distribution & .deb">
+      <h2>F · Distribution Folder &amp; the .deb Package</h2>
+      <p>
+        Your pipeline already solves this — <code>packaging/build-deb.sh</code> runs all four stages in one
+        command. This section explains what it produces and how the .deb works, so you can modify it with
+        confidence. <strong>Click the folder tree</strong> to expand any directory and read what it's for.
+      </p>
+
+      <h3>1 · The distribution tree <span class="h-sub">(what actually gets packed)</span></h3>
+      <div class="tree-layout">
+        <div class="tree" id="tree"></div>
+        <div class="tree-info" id="tree-info"><div class="flow-detail-empty">Click a folder or file →</div></div>
+      </div>
+
+      <h3>2 · The Debian metadata — four small files</h3>
+      <div class="grid grid-2">
+        <div class="card">
+          <h4>DEBIAN/control — the package ID card</h4>
+          <pre class="mini-term">Package: live-control
+Version: 1.0.0-1
+Architecture: amd64
+Maintainer: Medprime &lt;medprime@localhost&gt;
+Section: science
+Priority: optional
+Installed-Size: (computed: du -sk of staging)
+<b>Depends:</b>
+Description: Microscope live view &amp; control application
+ …</pre>
+          <ul class="tight">
+            <li><strong>Depends: is empty</strong> — the entire point. dpkg checks this list before installing; nothing else is required from apt.</li>
+            <li><strong>Architecture: amd64</strong> — matches the ELF machine type (x86-64).</li>
+            <li><strong>Installed-Size</strong> is filled in by the script itself from <code>du -sk</code>.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>DEBIAN/postinst — runs after install</h4>
+          <pre class="mini-term">#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+  chmod 0777 /opt/live-control/INPUT
+  chmod 0666 /opt/live-control/INPUT/data_move.json
+  update-desktop-database /usr/share/applications
+fi
+exit 0</pre>
+          <ul class="tight">
+            <li>dpkg installs as <strong>root</strong>; the app writes <code>ws.jpg</code> etc. into INPUT at runtime — so the folder must be writable.</li>
+            <li><code>update-desktop-database</code> refreshes the application-menu index.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>DEBIAN/conffiles — protected settings</h4>
+          <pre class="mini-term">/opt/live-control/INPUT/data_move.json</pre>
+          <p>
+            Marks the calibration/config file as a <em>configuration file</em>. On upgrade, if a new version
+            ships a different <code>data_move.json</code> but the technician edited the installed one,
+            <strong>dpkg asks before overwriting</strong> instead of silently destroying per-machine calibration.
+          </p>
+        </div>
+        <div class="card">
+          <h4>DEBIAN/md5sums — integrity list</h4>
+          <p>
+            One MD5 per installed file, generated by the build script. Afterwards
+            <code>dpkg -V live-control</code> verifies every file on disk against it — instant detection of
+            accidental corruption or manual modification.
+          </p>
+        </div>
+      </div>
+
+      <h3>3 · The launcher — one small script that makes it self-contained</h3>
+      <div class="terminal">
+        <div class="terminal-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="terminal-title">/usr/bin/live-control (installed by the .deb)</span></div>
+        <pre>#!/bin/sh
+# live-control launcher — self-contained, no system libraries required.
+export LD_LIBRARY_PATH="/opt/live-control/lib:/opt/pylon/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export INPUT_FOLDER="/opt/live-control/INPUT"
+exec /opt/live-control/live-control.bin "$@"</pre>
+      </div>
+      <ul class="tight">
+        <li><code>LD_LIBRARY_PATH</code> — puts both bundle dirs <em>first</em> in the loader's search (step 2 in the order above), covering direct <em>and</em> dlopened libs.</li>
+        <li><code>INPUT_FOLDER</code> — the app reads config from here and writes <code>ws.jpg</code> back, regardless of where the user launched from.</li>
+        <li><code>exec</code> — replaces the shell with the binary: no extra process, signals (Ctrl-C) go straight to the app.</li>
+      </ul>
+
+      <h3>4 · What a .deb actually is</h3>
+      <p>
+        A <code>.deb</code> is an <code>ar</code> archive (the classic Unix archiver) with exactly three
+        members — verified on your package:
+      </p>
+      <div class="terminal">
+        <div class="terminal-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="terminal-title">ar t dist/live-control_1.0.0-1_amd64.deb</span></div>
+        <pre>debian-binary      <b>← one line: “2.0” (format version)</b>
+control.tar.zst    <b>← the DEBIAN/ metadata, zstd-compressed tar</b>
+data.tar.zst       <b>← the entire staging tree (≈450 MB → 125 MB), zstd-compressed</b></pre>
+      </div>
+      <p class="muted">
+        Note: the comment in <code>build-deb.sh</code> says “xz compression”, but Ubuntu 24.04's
+        <code>dpkg-deb</code> defaults to <strong>zstd</strong> — the real members are
+        <code>.tar.zst</code> (as shown above; the comment is slightly outdated, harmless).
+        <code>dpkg-deb --build --root-owner-group</code> also strips user/group names so files are owned by
+        root:root on the target.
+      </p>
+
+      <h3>5 · Install → run → verify → remove (the lifecycle)</h3>
+      <div class="terminal">
+        <div class="terminal-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="terminal-title">on the instrument PC</span></div>
+        <pre>$ sudo dpkg -i live-control_1.0.0-1_amd64.deb
+Selecting previously unselected package live-control.
+(Reading database ... 152204 files and directories currently installed.)
+Preparing to unpack live-control_1.0.0-1_amd64.deb ...
+Unpacking live-control (1.0.0-1) ...
+Setting up live-control (1.0.0-1) ...
+Processing triggers for desktop-file-utils ...
+
+$ live-control                    <b>← or launch “Live Control” from the app menu</b>
+
+$ dpkg -L live-control | head     <b>← list every installed file</b>
+/.
+/opt
+/opt/live-control
+/opt/live-control/live-control.bin
+...
+
+$ dpkg -V live-control            <b>← verify all md5sums (silent output = OK)</b>
+
+$ sudo dpkg -r live-control       <b>← remove (keeps conffiles + INPUT data)</b>
+$ sudo dpkg -P live-control       <b>← purge (removes conffiles too)</b></pre>
+      </div>
+      <ul class="tight">
+        <li><strong>Unpack</strong> = extract <code>data.tar.zst</code> into <code>/</code> (the staging paths become real paths). <strong>Configure</strong> = run <code>postinst</code> and register the package in <code>/var/lib/dpkg/status</code>.</li>
+        <li><code>dpkg -r</code> removes everything <em>except</em> files listed in <code>conffiles</code> (and, since INPUT was made writable at runtime, captured images stay too — a deliberate choice for an instrument PC).</li>
+        <li><code>apt</code> can install local .debs too (<code>sudo apt install ./file.deb</code>) and would auto-resolve <code>Depends</code> from the repos — irrelevant here, since your Depends list is empty.</li>
+      </ul>
+
+      <h3>6 · Testing before you ship — your existing smoke test</h3>
+      <p>
+        <code>packaging/verify-bundle.sh</code> compiles a tiny C program
+        (<code>packaging/pylontest.c</code>) that replays the exact Pylon sequence
+        <em>PylonInitialize → Enumerate → Create → Open → Close → Terminate</em> — with the camera
+        <strong>emulator</strong> enabled (<code>PYLON_CAMEMU=1</code>, same as <code>basler.New()</code>) —
+        against the <em>staging</em> libraries with the launcher's exact <code>LD_LIBRARY_PATH</code>.
+        “SMOKE TEST PASSED” means the bundle would survive a fresh machine.
+      </p>
+      <div class="callout callout-info">
+        <strong>The full clean-machine checklist your repo already implements:</strong>
+        ① build ② recursive closure copy ③ bundle the dlopen-only Pylon extras ④ glibc symbol audit
+        (≤ 2.39) ⑤ VM-resolution simulation (nothing resolves outside the bundle) ⑥ Pylon smoke test.
+        For a final proof, install the .deb on a fresh Ubuntu 24.04 VM once — then trust the pipeline.
+      </div>
+
+      <div class="quiz" data-quiz="packaging"></div>
+    </section>
+
+    <!-- ─────────────────────── G · GLOSSARY ─────────────────────── -->
+    <section class="section" id="glossary" data-title="G · Glossary">
+      <h2>G · Glossary of Terms</h2>
+      <p>Searchable reference for every technical term used in this guide.</p>
+      <div class="glossary-search">
+        <input type="text" id="glossary-input" placeholder="Search terms… e.g. RUNPATH, soname, dlopen" autocomplete="off">
+        <span class="glossary-count" id="glossary-count"></span>
+      </div>
+      <div class="glossary-list" id="glossary-list"></div>
+    </section>
+
+    <footer class="footer">
+      Live-Control Linux Build &amp; Deployment Guide · generated from the actual repository ·
+      open <code>index.html</code> any time, works fully offline.
+    </footer>
+  </main>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+<script src="script.js"></script>
+</body>
+</html>

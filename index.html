@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live-Control — Build &amp; Deployment Guides</title>
+<style>
+  :root {
+    --bg: #0d1117; --card: #151c27; --border: #232d3f;
+    --text: #d6dde8; --dim: #8a94a6; --accent: #4cc2ff; --green: #7ee787;
+    --purple: #d2a8ff; --mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    --sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: var(--sans); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 40px 20px;
+  }
+  .logo { font-size: 40px; color: var(--accent); filter: drop-shadow(0 0 10px rgba(76,194,255,.5)); }
+  h1 { font-size: 26px; margin: 14px 0 6px; letter-spacing: -.3px; }
+  .sub { color: var(--dim); font-size: 14px; margin: 0 0 36px; text-align: center; }
+  .grid { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; max-width: 900px; }
+  a.card {
+    display: block; width: 380px; text-decoration: none; color: var(--text);
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 26px 28px; transition: border-color .2s, transform .2s, box-shadow .2s;
+  }
+  a.card:hover { transform: translateY(-4px); box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+  a.card.build:hover { border-color: var(--accent); }
+  a.card.learn:hover { border-color: var(--purple); }
+  .kicker {
+    font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+    border: 1px solid; border-radius: 99px; padding: 2px 10px; display: inline-block; margin-bottom: 12px;
+  }
+  .build .kicker { color: var(--accent); border-color: rgba(76,194,255,.4); }
+  .learn .kicker { color: var(--purple); border-color: rgba(210,168,255,.4); }
+  .card h2 { margin: 0 0 8px; font-size: 19px; }
+  .card p { margin: 0; color: var(--dim); font-size: 13.5px; line-height: 1.6; }
+  .card .go { margin-top: 16px; font-family: var(--mono); font-size: 12.5px; }
+  .build .go { color: var(--accent); }
+  .learn .go { color: var(--purple); }
+  footer { margin-top: 44px; color: #5c6675; font-size: 12px; text-align: center; }
+  footer code { font-family: var(--mono); }
+</style>
+</head>
+<body>
+  <div class="logo">⬢</div>
+  <h1>Live-Control — Build &amp; Deployment Guides</h1>
+  <p class="sub">Interactive courses on how the Go microscope application becomes a Linux<br>
+  executable, links its native libraries, and ships as a .deb package.</p>
+
+  <div class="grid">
+    <a class="card build" href="./build-guide/">
+      <span class="kicker">Course · v1</span>
+      <h2>Linux Build &amp; Deployment — Interactive Guide</h2>
+      <p>13-stage build flow, command walkthrough with argument breakdowns, CGO/Pylon/OpenCV
+      architecture, ELF internals (DT_NEEDED, RUNPATH, $ORIGIN), the .deb life cycle,
+      quizzes and a searchable glossary.</p>
+      <div class="go">open build-guide →</div>
+    </a>
+
+    <a class="card learn" href="./learning-guide/">
+      <span class="kicker">Course · v2</span>
+      <h2>Linux Build &amp; Deployment — Learning Guide</h2>
+      <p>Companion walkthrough of the same pipeline: native dependency collection, bundling,
+      packaging and deployment of the Live-Control application on Ubuntu.</p>
+      <div class="go">open learning-guide →</div>
+    </a>
+  </div>
+
+  <footer>Built from the actual <code>github.com/live-control</code> project ·
+  Ubuntu 24.04 · Go 1.27 · Pylon 26.08 · OpenCV 4.6 · FFmpeg 6.1</footer>
+</body>
+</html>
